@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Situation Travaux</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        body { font-family: system-ui, -apple-system, sans-serif; }
+        .card { transition: all 0.2s; }
+        .status-dot { width: 10px; height: 10px; border-radius: 50%; }
+    </style>
+</head>
+<body class="bg-zinc-950 text-zinc-200">
+    <div class="max-w-4xl mx-auto p-6">
+        <!-- Header -->
+        <div class="flex items-center justify-between mb-8">
+            <div>
+                <h1 class="text-4xl font-bold flex items-center gap-3">
+                    <i class="fa-solid fa-hard-hat text-amber-400"></i>
+                    Situation Travaux
+                </h1>
+                <p class="text-zinc-400 mt-1">Gestion des chantiers • Stockage GitHub</p>
+            </div>
+            <div class="flex items-center gap-3">
+                <button onclick="showAddModal()" 
+                        class="bg-amber-500 hover:bg-amber-600 text-black px-5 py-2.5 rounded-2xl font-semibold flex items-center gap-2 transition-colors">
+                    <i class="fa-solid fa-plus"></i>
+                    <span>Nouveau chantier</span>
+                </button>
+                <button onclick="syncWithGitHub()" 
+                        class="bg-zinc-800 hover:bg-zinc-700 px-4 py-2.5 rounded-2xl flex items-center gap-2 border border-zinc-700">
+                    <i class="fa-solid fa-sync"></i>
+                    <span>Synchroniser</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Stats -->
+        <div class="grid grid-cols-3 gap-4 mb-8">
+            <div class="bg-zinc-900 rounded-3xl p-5 border border-zinc-800">
+                <div class="text-zinc-400 text-sm">Total</div>
+                <div id="stat-total" class="text-3xl font-semibold mt-1">0</div>
+            </div>
+            <div class="bg-zinc-900 rounded-3xl p-5 border border-zinc-800">
+                <div class="text-zinc-400 text-sm">En cours</div>
+                <div id="stat-progress" class="text-3xl font-semibold mt-1 text-amber-400">0</div>
+            </div>
+            <div class="bg-zinc-900 rounded-3xl p-5 border border-zinc-800">
+                <div class="text-zinc-400 text-sm">Terminés</div>
+                <div id="stat-done" class="text-3xl font-semibold mt-1 text-emerald-400">0</div>
+            </div>
+        </div>
+
+        <!-- Projects List -->
+        <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-1">
+            <div id="projects-list" class="divide-y divide-zinc-800">
+                <!-- Populated by JS -->
+            </div>
+        </div>
+        
+        <div class="text-center mt-6 text-xs text-zinc-500">
+            Données stockées sur GitHub • <span id="last-sync">Jamais synchronisé</span>
+        </div>
+    </div>
+
+    <!-- Add/Edit Modal -->
+    <div id="modal" onclick="if (event.target.id === 'modal') hideModal()" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+        <div onclick="event.stopImmediatePropagation()" class="bg-zinc-900 border border-zinc-700 rounded-3xl w-full max-w-md p-6 mx-4">
+            <h3 id="modal-title" class="text-xl font-semibold mb-5">Nouveau chantier</h3>
+            
+            <div class="space-y-4">
+                <div>
+                    <label class="text-sm text-zinc-400 block mb-1.5">Nom du chantier</label>
+                    <input id="project-name" type="text" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-white focus:outline-none focus:border-amber-500">
+                </div>
+                <div>
+                    <label class="text-sm text-zinc-400 block mb-1.5">Statut</label>
+                    <select id="project-status" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-white focus:outline-none focus:border-amber-500">
+                        <option value="en-cours">En cours</option>
+                        <option value="termine">Terminé</option>
+                        <option value="en-attente">En attente</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="text-sm text-zinc-400 block mb-1.5">Progression (%)</label>
+                    <input id="project-progress" type="range" min="0" max="100" step="5" value="50" 
+                           class="w-full accent-amber-500" oninput="document.getElementById('progress-value').textContent = this.value + '%'">
+                    <div class="flex justify-between text-xs text-zinc-500 mt-1">
+                        <div>0%</div>
+                        <div id="progress-value">50%</div>
+                        <div>100%</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex gap-3 mt-7">
+                <button onclick="hideModal()" class="flex-1 py-3 rounded-2xl bg-zinc-800 hover:bg-zinc-700 font-medium">Annuler</button>
+                <button onclick="saveProject()" id="save-btn" class="flex-1 py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-black font-semibold">Ajouter</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let projects = [];
+        let editingId = null;
+
+        // Load from localStorage initially (will be replaced by GitHub)
+        function loadProjects() {
+            const saved = localStorage.getItem('situation-travaux');
+            if (saved) {
+                projects = JSON.parse(saved);
+            } else {
+                // Sample data
+                projects = [
+                    { id: Date.now(), name: "Rénovation École Jean Moulin", status: "en-cours", progress: 65, updated: new Date().toISOString() },
+                    { id: Date.now() + 1, name: "Construction Centre Sportif", status: "termine", progress: 100, updated: new Date().toISOString() }
+                ];
+                saveProjects();
+            }
+            renderProjects();
+        }
+
+        function saveProjects() {
+            localStorage.setItem('situation-travaux', JSON.stringify(projects));
+            renderProjects();
+        }
+
+        function renderProjects() {
+            const container = document.getElementById('projects-list');
+            container.innerHTML = '';
+
+            if (projects.length === 0) {
+                container.innerHTML = `<div class="p-8 text-center text-zinc-400">Aucun chantier pour le moment.</div>`;
+                updateStats();
+                return;
+            }
+
+            projects.sort((a, b) => new Date(b.updated) - new Date(a.updated)).forEach(project => {
+                const statusColor = project.status === 'termine' ? 'emerald' : 
+                                   project.status === 'en-cours' ? 'amber' : 'zinc';
+                
+                const div = document.createElement('div');
+                div.className = `flex items-center justify-between p-5 hover:bg-zinc-800/50 rounded-3xl mx-1 card`;
+                div.innerHTML = `
+                    <div class="flex items-center gap-4 flex-1">
+                        <div class="status-dot bg-${statusColor}-400"></div>
+                        <div class="flex-1">
+                            <div class="font-medium">${project.name}</div>
+                            <div class="text-xs text-zinc-400 mt-0.5">${new Date(project.updated).toLocaleDateString('fr-FR')}</div>
+                        </div>
+                    </div>
+                    
+                    <div class="flex items-center gap-4">
+                        <div class="text-right">
+                            <div class="font-mono text-sm">${project.progress}%</div>
+                            <div class="w-24 h-1.5 bg-zinc-800 rounded-full mt-1 overflow-hidden">
+                                <div class="h-full bg-${statusColor}-400 transition-all" style="width: ${project.progress}%"></div>
+                            </div>
+                        </div>
+                        
+                        <div class="flex gap-1">
+                            <button onclick="editProject(${project.id}); event.stopImmediatePropagation()" 
+                                    class="p-2 text-zinc-400 hover:text-white hover:bg-zinc-700 rounded-2xl w-9 h-9 flex items-center justify-center">
+                                <i class="fa-solid fa-edit"></i>
+                            </button>
+                            <button onclick="deleteProject(${project.id}); event.stopImmediatePropagation()" 
+                                    class="p-2 text-zinc-400 hover:text-red-400 hover:bg-zinc-700 rounded-2xl w-9 h-9 flex items-center justify-center">
+                                <i class="fa-solid fa-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+                container.appendChild(div);
+            });
+            
+            updateStats();
+        }
+
+        function updateStats() {
+            document.getElementById('stat-total').textContent = projects.length;
+            document.getElementById('stat-progress').textContent = projects.filter(p => p.status === 'en-cours').length;
+            document.getElementById('stat-done').textContent = projects.filter(p => p.status === 'termine').length;
+        }
+
+        function showAddModal() {
+            editingId = null;
+            document.getElementById('modal-title').textContent = 'Nouveau chantier';
+            document.getElementById('save-btn').textContent = 'Ajouter';
+            document.getElementById('project-name').value = '';
+            document.getElementById('project-status').value = 'en-cours';
+            document.getElementById('project-progress').value = 50;
+            document.getElementById('progress-value').textContent = '50%';
+            document.getElementById('modal').classList.remove('hidden');
+            document.getElementById('modal').classList.add('flex');
+        }
+
+        function editProject(id) {
+            const project = projects.find(p => p.id === id);
+            if (!project) return;
+            
+            editingId = id;
+            document.getElementById('modal-title').textContent = 'Modifier le chantier';
+            document.getElementById('save-btn').textContent = 'Enregistrer';
+            document.getElementById('project-name').value = project.name;
+            document.getElementById('project-status').value = project.status;
+            document.getElementById('project-progress').value = project.progress;
+            document.getElementById('progress-value').textContent = project.progress + '%';
+            document.getElementById('modal').classList.remove('hidden');
+            document.getElementById('modal').classList.add('flex');
+        }
+
+        function hideModal() {
+            document.getElementById('modal').classList.remove('flex');
+            document.getElementById('modal').classList.add('hidden');
+        }
+
+        function saveProject() {
+            const name = document.getElementById('project-name').value.trim();
+            if (!name) return alert("Le nom est requis");
+
+            const status = document.getElementById('project-status').value;
+            const progress = parseInt(document.getElementById('project-progress').value);
+
+            if (editingId) {
+                const project = projects.find(p => p.id === editingId);
+                project.name = name;
+                project.status = status;
+                project.progress = progress;
+                project.updated = new Date().toISOString();
+            } else {
+                projects.push({
+                    id: Date.now(),
+                    name,
+                    status,
+                    progress,
+                    updated: new Date().toISOString()
+                });
+            }
+
+            saveProjects();
+            hideModal();
+            
+            // Auto-sync hint
+            if (window.githubToken) {
+                setTimeout(syncWithGitHub, 800);
+            }
+        }
+
+        function deleteProject(id) {
+            if (!confirm("Supprimer ce chantier ?")) return;
+            projects = projects.filter(p => p.id !== id);
+            saveProjects();
+        }
+
+        // GitHub storage functions (placeholder - user will configure)
+        let githubToken = null;
+        let githubRepo = null; // format: "username/repo"
+
+        async function syncWithGitHub() {
+            if (!githubToken || !githubRepo) {
+                const token = prompt("Entrez votre GitHub Personal Access Token (avec repo scope):");
+                if (!token) return;
+                const repo = prompt("Entrez le nom du repo (username/repo-name):");
+                if (!repo) return;
+                
+                githubToken = token;
+                githubRepo = repo;
+                localStorage.setItem('gh-token', token);
+                localStorage.setItem('gh-repo', repo);
+            }
+
+            try {
+                // Store projects as a JSON file in the repo
+                const content = btoa(JSON.stringify(projects, null, 2));
+                const path = 'data/projects.json';
+                
+                // Check if file exists to get sha
+                let sha = null;
+                try {
+                    const res = await fetch(`https://api.github.com/repos/${githubRepo}/contents/${path}`, {
+                        headers: { 'Authorization': `token ${githubToken}`, 'Accept': 'application/vnd.github.v3+json' }
+                    });
+                    if (res.ok) {
+                        const data = await res.json();
+                        sha = data.sha;
+                    }
+                } catch(e) {}
+
+                const body = {
+                    message: `Update projects - ${new Date().toISOString()}`,
+                    content: content,
+                    ...(sha && { sha })
+                };
+
+                const res = await fetch(`https://api.github.com/repos/${githubRepo}/contents/${path}`, {
+                    method: 'PUT',
+                    headers: {
+                        'Authorization': `token ${githubToken}`,
+                        'Accept': 'application/vnd.github.v3+json',
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(body)
+                });
+
+                if (res.ok) {
+                    document.getElementById('last-sync').textContent = new Date().toLocaleTimeString('fr-FR');
+                    alert("Synchronisation réussie avec GitHub !");
+                } else {
+                    const err = await res.json();
+                    alert("Erreur GitHub: " + (err.message || res.status));
+                }
+            } catch (e) {
+                alert("Erreur: " + e.message);
+            }
+        }
+
+        // Load GitHub config if available
+        function initGitHub() {
+            githubToken = localStorage.getItem('gh-token');
+            githubRepo = localStorage.getItem('gh-repo');
+            if (githubToken && githubRepo) {
+                document.getElementById('last-sync').textContent = "Prêt pour sync";
+            }
+        }
+
+        // Boot app
+        function init() {
+            loadProjects();
+            initGitHub();
+            
+            // Keyboard support
+            document.addEventListener('keydown', function(e) {
+                if (e.key === "Escape") hideModal();
+                if (e.metaKey && e.key === "/") {
+                    e.preventDefault();
+                    showAddModal();
+                }
+            });
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
