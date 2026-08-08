@@ -106,8 +106,32 @@
         let projects = [];
         let editingId = null;
 
-        // Load from localStorage initially (will be replaced by GitHub)
-        function loadProjects() {
+        // Load projects (GitHub first if configured, else localStorage)
+        async function loadProjects() {
+            if (githubToken && githubRepo) {
+                try {
+                    const res = await fetch(`https://api.github.com/repos/${githubRepo}/contents/data/projects.json`, {
+                        headers: { 
+                            'Authorization': `token ${githubToken}`, 
+                            'Accept': 'application/vnd.github.v3+json' 
+                        }
+                    });
+                    
+                    if (res.ok) {
+                        const data = await res.json();
+                        const content = atob(data.content);
+                        projects = JSON.parse(content);
+                        localStorage.setItem('situation-travaux', JSON.stringify(projects));
+                        document.getElementById('last-sync').textContent = 'Chargé depuis GitHub';
+                        renderProjects();
+                        return;
+                    }
+                } catch (e) {
+                    console.log('GitHub load failed, using local data');
+                }
+            }
+            
+            // Fallback to localStorage
             const saved = localStorage.getItem('situation-travaux');
             if (saved) {
                 projects = JSON.parse(saved);
@@ -317,18 +341,20 @@
         }
 
         // Load GitHub config if available
-        function initGitHub() {
+        async function initGitHub() {
             githubToken = localStorage.getItem('gh-token');
             githubRepo = localStorage.getItem('gh-repo');
             if (githubToken && githubRepo) {
-                document.getElementById('last-sync').textContent = "Prêt pour sync";
+                document.getElementById('last-sync').textContent = "Chargement depuis GitHub...";
+                await loadProjects(); // auto-load from GitHub
+            } else {
+                loadProjects(); // normal local load
             }
         }
 
         // Boot app
-        function init() {
-            loadProjects();
-            initGitHub();
+        async function init() {
+            await initGitHub();
             
             // Keyboard support
             document.addEventListener('keydown', function(e) {
